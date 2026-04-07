@@ -11,14 +11,12 @@ process.on('SIGINT', () => {
   process.exit(0);
 });
 
-// Resiliency: Global error handlers to prevent crashes
 process.on('unhandledRejection', (reason) => {
-  // We log and keep going if possible, engine will transition to 'error' status and retry
-  // Standard stderr logging for out-of-band errors
+  process.stderr.write(`\n✖ Unhandled rejection: ${reason}\n`);
 });
 
 process.on('uncaughtException', (error) => {
-  // Fatal crash usually, but we try to log before exit
+  process.stderr.write(`\n✖ Fatal exception: ${error.message}\n`);
   process.exit(1);
 });
 

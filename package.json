@@ -1,9 +1,10 @@
 {
-  "name": "task",
+  "name": "backend-task",
   "version": "1.0.0",
   "description": "",
-  "main": "list_btc.js",
+  "main": "index.js",
   "scripts": {
+    "start": "node index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -11,10 +12,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "ansi-escapes": "^7.3.0",
     "axios": "^1.14.0",
-    "cli-table3": "^0.6.5",
-    "dotenv": "^17.4.1",
     "picocolors": "^1.1.1"
   }
 }

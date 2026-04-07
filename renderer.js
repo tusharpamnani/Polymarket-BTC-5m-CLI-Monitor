@@ -1,10 +1,5 @@
-/**
- * @file renderer.js
- * @description UI rendering layer for the terminal app.
- * Uses ANSI escape sequences for in-place updates and zero flicker.
- */
+// renderer.js - Using pure ANSI escape codes to avoid ESM/CommonJS issues with ansi-escapes
 const pc = require('picocolors');
-const ansi = require('ansi-escapes');
 
 class TerminalUI {
   constructor() {
@@ -13,10 +8,11 @@ class TerminalUI {
 
   /**
    * Clears the previously rendered block to allow for in-place update.
+   * \x1B[nA moves cursor up n lines, \x1B[0J clears from cursor to end of screen.
    */
   clear() {
     if (this.lastLineCount > 0) {
-      process.stdout.write(ansi.eraseLines(this.lastLineCount));
+      process.stdout.write(`\x1B[${this.lastLineCount}A\x1B[0J`);
     }
   }
 
@@ -68,6 +64,21 @@ class TerminalUI {
     }
 
     output += pc.gray('─'.repeat(50)) + '\n';
+    
+    // History Section
+    if (state.tickHistory && state.tickHistory.length > 0) {
+      output += ` ${pc.gray('TICK HISTORY (Rolling)')}\n`;
+      state.tickHistory.forEach(tick => {
+        const hColor = (tick.live - tick.ptb) >= 0 ? pc.green : pc.red;
+        output += pc.gray(` [${tick.time}] `) + 
+                  `PTB: ${pc.white('$' + tick.ptb.toLocaleString())} | ` +
+                  `Live: ${hColor('$' + tick.live.toLocaleString())} ${pc.gray(`(${tick.diffStr})`)} | ` +
+                  `Up: ${pc.green(tick.upProb + '%')} Down: ${pc.red(tick.downProb + '%')} | ` +
+                  `Expires: ${pc.yellow(tick.remaining + 's')}\n`;
+      });
+      output += pc.gray('─'.repeat(50)) + '\n';
+    }
+
     output += pc.gray(` Last sync: ${new Date().toLocaleTimeString()} | Status: ${status} | `) + pc.gray('Ctrl+C to Exit\n');
 
     process.stdout.write(output);

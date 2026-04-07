@@ -1,35 +1,76 @@
 # Polymarket BTC 5m CLI Monitor
 
-A production-grade Node.js terminal application that streams and displays real-time Polymarket BTC 5-minute "Up or Down" market data.
+A Node.js terminal app that monitors Polymarket's BTC 5-minute "Up or Down" prediction markets in real time.
 
-## Features
-- **Real-time Streaming**: Refreshes data and BTC price every 1 second.
-- **In-place UI**: Clean terminal display using ANSI escape codes (no flicker).
-- **Auto-Discovery**: Automatically finds the currently active 5-minute recurring market.
-- **Robust Error Handling**: Graceful fallback UI for API downtime and errors.
+---
 
-## Installation & Running
+## 🚀 Quick Start
 
-1. **Install Dependencies**:
+1. **Clone and Install**:
    ```bash
    npm install
    ```
-2. **Launch CLI**:
+
+2. **Run the Monitor**:
    ```bash
-   node index.js
+   npm start
    ```
 
-## Architecture
-- **`api.js`**: Core fetching logic for Polymarket Gamma (Market discovery), CLOB (Prices/Orderbook), and Binance (BTC Reference Price).
-- **`engine.js`**: Orchestrates the refresh loop, handles state transitions, and manages time-to-expiry calculation.
-- **`renderer.js`**: Stateless UI layer focused on sleek, zero-flicker terminal output.
+> [!IMPORTANT]
+> **Geographic Restrictions**: The Polymarket API is restricted in several regions (including the US and India). If you encounter connection timeouts or 403 errors, ensure you are accessing from a supported region or using an appropriate VPN.
 
-## Assumptions & Tradeoffs
-1. **Price Reference**: I use the Binance Public API for the live BTC price. This provides higher availability and more frequent updates (sub-second) than internal Polymarket price proxies, ensuring the user always has a low-latency "Current Price" reference.
-2. **Polling vs WebSockets**: I implemented a 1-second polling mechanism. While Polymarket supports WebSockets for orders, polling maintains code simplicity and robustness for a lightweight CLI, while still hitting the 1s refresh requirement.
-3. **PTB Identification**: The "Price to Beat" (PTB) is extracted dynamically from the market question metadata (e.g., `"Will Bitcoin ($BTC) be above $70,000 at 5:00 PM?"`). This ensures the CLI adapts even if the target BTC levels change between windows.
+---
 
-## Design Decisions
-- **Zero-Flicker**: I avoid `console.clear()` in the loop and instead use `ansi-escapes` to overwrite specific lines.
-- **Modules**: Logic is strictly separated, making the data layer easily swappable for a different price provider or market source.
-- **User UX**: The UI uses vibrant colors and clear separation of concerns (Target vs Probability vs Time).
+## ✨ Key Features
+
+- **⚡ 1s Real-Time Streaming**: Continuous polling of Binance and Polymarket CLOB for sub-second accurate price and probability data.
+- **🖼️ Flicker-Free UI**: Built using pure ANSI escape sequences, achieving a stable, in-place dashboard without the redraw artifacts of `console.clear()`.
+- **🔍 Auto-Discovery Engine**: Seamlessly tracks the transient 5-minute market series (`btc-updown-5m`). When one window expires, the monitor automatically transitions to the next available one.
+- **🎯 Intelligent PTB (Price to Beat)**: Locks the Price to Beat for the duration of each market window and refreshes on cycle change.
+- **🛡️ Resilience & Safety**: 
+    - Full error boundary implementation for unhandled rejections and fatal exceptions.
+    - Graceful UI status transitions (Searching -> Ready -> Retrying) during network instability.
+
+---
+
+## 🏗️ Technical Architecture
+
+### 1. Data Layer (`api.js`)
+Handles all external communication.
+- **Gamma API**: Used for market discovery and metadata extraction (ID, End Date, Question).
+- **CLOB API**: Connects to the Central Limit Order Book via the `/book` endpoint. Instead of using stale midpoint estimates, it fetches the raw Bid/Ask spread and calculates a true mid-price for precise probability mapping.
+- **Binance API**: Provides highly liquid, low-latency BTC/USDT price data as the primary reference.
+
+### 2. State Engine (`engine.js`)
+The central orchestrator. 
+- Manages the 1000ms polling loop.
+- Handles **In-Memory State**: Ensures the "Price to Beat" remains locked during the market's duration once captured.
+- Performs time-to-expiry calculations and manages market-switching logic.
+
+### 3. Progressive UI (`renderer.js`)
+- Uses **Pure ANSI Codes** (`\x1B[nA`) for terminal manipulation. This removes the `ansi-escapes` dependency and resolves common CommonJS/ESM interop issues.
+- Responsive design that adjusts based on the internal state (e.g., hiding countdowns between cycles).
+
+---
+
+## 🛠️ Development & Debugging
+
+A standalone utility is provided in `scripts/debug.js` to inspect specific token order books without launching the full state machine. This is useful for verifying CLOB liquidity and spread behavior.
+
+```bash
+# Debug Mode (Verbose API logs)
+# Windows (PowerShell)
+$env:DEBUG="1"; $env:HISTORY_LINES="15"; npm start
+
+# Linux/macOS
+DEBUG=1 HISTORY_LINES=15 npm start
+```
+
+---
+
+## 📦 Dependencies
+
+- **`axios`**: For robust HTTP request management with custom timeouts.
+- **picocolors**: For high-performance CLI styling with minimal overhead.
+
+**Note**: No global installs required. `npm start` runs `node index.js`.

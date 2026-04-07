@@ -3,6 +3,7 @@
  * @description Data fetching layer for Polymarket BTC 5m markets and Binance price feed.
  */
 const axios = require('axios');
+const DEBUG = process.env.DEBUG === '1';
 
 class PolymarketClient {
   constructor() {
@@ -19,38 +20,55 @@ class PolymarketClient {
    */
   async findActiveBTCMarket() {
     try {
+      const now = Date.now();
+      // Fetch active BTC markets with a high limit to capture all 5m windows
       const resp = await this.client.get(`${this.gammaBase}/markets`, {
         params: {
-          limit: 500,
+          limit: 1000,
           active: true,
-          closed: false
+          closed: false,
+          tag_id: 235 // Bitcoin tag
         }
       });
 
-      const now = Date.now();
-      const markets = (resp.data || []).filter(m => {
+      const allMarkets = resp.data || [];
+      const candidates = allMarkets.filter(m => {
         const q = (m.question || '').toLowerCase();
         const isBTC = q.includes('bitcoin') || q.includes('btc');
-        const hasAbove = q.includes('above');
+        // Filter for specific 5-minute series or price-point markets
+        const isTransient = q.includes('5m') || q.includes('5 minute') || q.includes('up or down') || q.includes('at') || q.includes(':');
         const isActive = new Date(m.endDate) > now;
-        return isBTC && hasAbove && isActive;
+        return isBTC && isActive && isTransient;
       });
 
-      // Log what you actually got
-      console.log('DEBUG: Found BTC markets:', markets.map(m => m.question));
+      if (DEBUG) console.log(`DEBUG: Found ${candidates.length} candidate BTC markets.`);
+      if (candidates.length === 0) return null;
 
-      if (markets.length === 0) return null;
+      // Select the market with the nearest expiry (current or next 5m window)
+      candidates.sort((a, b) => new Date(a.endDate) - new Date(b.endDate));
+      const market = candidates[0];
+      if (DEBUG) console.log(`DEBUG: Selected market: "${market.question}"`);
 
-      // Sort by end date to get the one closest to now
-      const validMarkets = markets.sort((a, b) => new Date(a.endDate) - new Date(b.endDate));
-      const market = validMarkets[0];
-      
-      // Extract PTB from question using regex
-      const ptbMatch = market.question.match(/(?:above|be|at)\s+(?:\$)?([0-9,.]+)/i);
-      const ptbVal = ptbMatch ? ptbMatch[1].replace(/,/g, '') : '0';
+      // Robust PTB Extraction (from Question or Event Metadata)
+      let ptbVal = '0';
+      const ptbMatch = market.question.match(/(?:above|be|at|over|reach)\s+(?:\$)?([0-9,]+(?:\.[0-9]+)?)/i);
+      if (ptbMatch) {
+        ptbVal = ptbMatch[1].replace(/,/g, '');
+      } else if (market.events && market.events.length > 0) {
+        // Fallback to event metadata for "Up or Down" style markets
+        try {
+          const eventId = market.events[0].id;
+          const eventResp = await this.client.get(`${this.gammaBase}/events/${eventId}`);
+          const eventData = eventResp.data;
+          if (eventData?.eventMetadata?.priceToBeat) {
+            ptbVal = eventData.eventMetadata.priceToBeat.toString();
+          }
+        } catch (e) { /* ignore fallback error */ }
+      }
 
-      // Extract time from question
-      const timeMatch = market.question.match(/([0-9]+:[0-9]+\s*[AP]M)/i);
+      // Robust Target Time Extraction
+      const timeMatch = market.question.match(/([0-9]+(?::[0-9]+)?\s*[AP]M(?:-[0-9]+(?::[0-9]+)?\s*[AP]M)?)/i) || 
+                        market.question.match(/at\s+([0-9]+:[0-9]+)/i);
       const targetTime = timeMatch ? timeMatch[1] : 'N/A';
 
       return {
@@ -69,25 +87,43 @@ class PolymarketClient {
   }
 
   /**
-   * Get the current midpoint/price for the "Up" and "Down" tokens.
+   * Get the current midpoint price from the Order Book for the "Up" and "Down" tokens.
    */
   async getMarketPrices(tokenIds) {
-    if (!tokenIds || tokenIds.length < 2) return { up: 0, down: 0 };
+    if (!tokenIds || tokenIds.length < 2) {
+      if (DEBUG) console.log('DEBUG: Missing token IDs for order book fetch.');
+      return { up: 0, down: 0 };
+    }
+    
     try {
-      const upId = tokenIds[0]; // YES/UP
-      const downId = tokenIds[1]; // NO/DOWN
+      if (DEBUG) console.log(`DEBUG: Token IDs: UP=${tokenIds[0]}, DOWN=${tokenIds[1]}`);
+      
+      const fetchMidpoint = async (tokenId) => {
+        try {
+          const resp = await this.client.get(`${this.clobBase}/book`, {
+            params: { token_id: tokenId }
+          });
+          const book = resp.data;
+          const bestBid = book.bids && book.bids.length > 0 ? parseFloat(book.bids[0].price) : 0;
+          const bestAsk = book.asks && book.asks.length > 0 ? parseFloat(book.asks[0].price) : 0;
+          
+          if (bestBid > 0 && bestAsk > 0) return (bestBid + bestAsk) / 2;
+          return bestBid || bestAsk || 0;
+        } catch (e) {
+          return 0;
+        }
+      };
 
-      // Fetch midpoint prices from CLOB
-      const [upResp, downResp] = await Promise.all([
-        this.client.get(`${this.clobBase}/midpoint`, { params: { token_id: upId } }).catch(() => ({ data: { midpoint: 0 } })),
-        this.client.get(`${this.clobBase}/midpoint`, { params: { token_id: downId } }).catch(() => ({ data: { midpoint: 0 } }))
+      const [upPrice, downPrice] = await Promise.all([
+        fetchMidpoint(tokenIds[0]),
+        fetchMidpoint(tokenIds[1])
       ]);
 
-      return {
-        up: parseFloat(upResp.data.midpoint || 0),
-        down: parseFloat(downResp.data.midpoint || 0)
-      };
+      if (DEBUG) console.log(`DEBUG: Outcome Prices -> UP: ${upPrice.toFixed(3)}, DOWN: ${downPrice.toFixed(3)}`);
+
+      return { up: upPrice, down: downPrice };
     } catch (err) {
+      if (DEBUG) console.error(`DEBUG: Order book fetch failed: ${err.message}`);
       return { up: 0, down: 0 };
     }
   }
