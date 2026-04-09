@@ -1,76 +1,60 @@
-# Polymarket BTC 5m CLI Monitor
+# CLI Crypto Trading Terminal
 
-A Node.js terminal app that monitors Polymarket's BTC 5-minute "Up or Down" prediction markets in real time.
+Modular, general-purpose crypto trading terminal in Node.js.
 
----
+## Architecture
 
-## 🚀 Quick Start
+The terminal is designed as a multi-panel UI with a central event-emitter-based state manager.
 
-1. **Clone and Install**:
-   ```bash
-   npm install
-   ```
-
-2. **Run the Monitor**:
-   ```bash
-   npm start
-   ```
-
-> [!IMPORTANT]
-> **Geographic Restrictions**: The Polymarket API is restricted in several regions (including the US and India). If you encounter connection timeouts or 403 errors, ensure you are accessing from a supported region or using an appropriate VPN.
-
----
-
-## ✨ Key Features
-
-- **⚡ 1s Real-Time Streaming**: Continuous polling of Binance and Polymarket CLOB for sub-second accurate price and probability data.
-- **🖼️ Flicker-Free UI**: Built using pure ANSI escape sequences, achieving a stable, in-place dashboard without the redraw artifacts of `console.clear()`.
-- **🔍 Auto-Discovery Engine**: Seamlessly tracks the transient 5-minute market series (`btc-updown-5m`). When one window expires, the monitor automatically transitions to the next available one.
-- **🎯 Intelligent PTB (Price to Beat)**: Locks the Price to Beat for the duration of each market window and refreshes on cycle change.
-- **🛡️ Resilience & Safety**: 
-    - Full error boundary implementation for unhandled rejections and fatal exceptions.
-    - Graceful UI status transitions (Searching -> Ready -> Retrying) during network instability.
-
----
-
-## 🏗️ Technical Architecture
-
-### 1. Data Layer (`api.js`)
-Handles all external communication.
-- **Gamma API**: Used for market discovery and metadata extraction (ID, End Date, Question).
-- **CLOB API**: Connects to the Central Limit Order Book via the `/book` endpoint. Instead of using stale midpoint estimates, it fetches the raw Bid/Ask spread and calculates a true mid-price for precise probability mapping.
-- **Binance API**: Provides highly liquid, low-latency BTC/USDT price data as the primary reference.
-
-### 2. State Engine (`engine.js`)
-The central orchestrator. 
-- Manages the 1000ms polling loop.
-- Handles **In-Memory State**: Ensures the "Price to Beat" remains locked during the market's duration once captured.
-- Performs time-to-expiry calculations and manages market-switching logic.
-
-### 3. Progressive UI (`renderer.js`)
-- Uses **Pure ANSI Codes** (`\x1B[nA`) for terminal manipulation. This removes the `ansi-escapes` dependency and resolves common CommonJS/ESM interop issues.
-- Responsive design that adjusts based on the internal state (e.g., hiding countdowns between cycles).
-
----
-
-## 🛠️ Development & Debugging
-
-A standalone utility is provided in `scripts/debug.js` to inspect specific token order books without launching the full state machine. This is useful for verifying CLOB liquidity and spread behavior.
-
-```bash
-# Debug Mode (Verbose API logs)
-# Windows (PowerShell)
-$env:DEBUG="1"; $env:HISTORY_LINES="15"; npm start
-
-# Linux/macOS
-DEBUG=1 HISTORY_LINES=15 npm start
+```
+┌─────────────────────────────────┐
+│         STATE MANAGER (state.js)│ (Event-Emitter)
+└────────────────┬────────────────┘
+                 │
+      ┌──────────┴───────────┐
+┌─────┴─────┐           ┌────┴─────┐
+│ PANELS    │           │ ADAPTER  │
+│ (UI)      │ <-------- │ (Data)   │
+└───────────┘           └──────────┘
 ```
 
----
+Each panel in `panels/` is a separate module that subscribes to state changes.
+The `adapters/` folder contains exchange-specific logic.
 
-## 📦 Dependencies
+## Supported Exchange Adapters
+- **Binance** (Default)
 
-- **`axios`**: For robust HTTP request management with custom timeouts.
-- **picocolors**: For high-performance CLI styling with minimal overhead.
+To add a new exchange:
+1. Create `adapters/myexchange.js`.
+2. Implement required methods: `fetchHistory(symbol)`, `fetchTicker(symbol)`, `startScanner()`, `subscribe(symbol)`, `unsubscribe()`, `stop()`.
+3. Set `EXCHANGE=myexchange` environmental variable.
 
-**Note**: No global installs required. `npm start` runs `node index.js`.
+## Keyboard Shortcuts
+
+- `q` / `Ctrl+C`: Quit the terminal.
+- `tab`: Cycle focus between panels (Chart, Order Book, Scanner, Portfolio, Order Entry).
+- `s`: Change active trading symbol.
+- Use arrow keys to navigate scrollable tables and lists.
+
+## Features implemented
+
+1. **Live Order Book**: Top 10 bids/asks with real-time spread calculation.
+2. **Price Chart**: 1min candles with 24h high/low and current price.
+3. **Market Scanner**: Live polling of top movers on USDT markets.
+4. **Price Alerts**: Trigger alerts based on `alerts.json` configuration.
+
+## Setup and Running
+
+1. `npm install`
+2. `npm start`
+3. Optional: `DEBUG=1 npm start` to log raw API payloads to `debug.log`.
+
+## Alerts Configuration (`alerts.json`)
+
+```json
+[
+  { "symbol": "BTCUSDT", "type": "above", "threshold": 65000 },
+  { "symbol": "ETHUSDT", "type": "below", "threshold": 3000 }
+]
+```
+The file is hot-reloaded automatically when saved.

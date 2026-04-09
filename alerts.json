@@ -1,0 +1,4 @@
+[
+  { "symbol": "BTCUSDT", "type": "above", "threshold": 100000, "triggered": false },
+  { "symbol": "BTCUSDT", "type": "below", "threshold": 50000, "triggered": false }
+]

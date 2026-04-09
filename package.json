@@ -14,5 +14,10 @@
   "dependencies": {
     "axios": "^1.14.0",
     "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "blessed": "^0.1.81",
+    "blessed-contrib": "^4.11.0",
+    "ws": "^8.14.2"
   }
 }
